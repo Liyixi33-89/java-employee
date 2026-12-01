@@ -2,6 +2,23 @@
 
 > 目标：不是背语法，而是能完整讲出「一次新增员工」从键盘输入到数据落地的全过程。
 
+> ⚠️ **本文档描述的是 V0.1 的状态（纯 `javac` 编译、默认包、数据在内存）。**
+>
+> 项目已进入 V0.2，运行方式、包结构、数据存储都已改变：
+>
+> | 本文档写的 | V0.2 实际 |
+> |---|---|
+> | `javac -encoding UTF-8 -d out src\*.java` | `mvn compile` |
+> | `java -cp out Main` | `java -cp target/classes com.study.employee.Main` |
+> | 类在默认包，互不 import | 四层包 `com.study.employee.*`，跨包必须 import |
+> | 菜单 0—8 | 菜单 0—9（新增按姓名排序） |
+> | 数据在内存，重启即丢 | 默认写 `data/employees.txt`，重启还在 |
+>
+> **→ 项目当前状态请看 [V0.2-Java零基础导读.md](V0.2-Java零基础导读.md)。**
+>
+> 本文档仍然有价值的部分是**语法讲解**：`final`、`Map`、`Optional`、异常、字符串方法、
+> 防御性拷贝、`while`、`static`、`toString` 等。这些知识本身没有变。
+
 ## 本文档的定位（重要）
 
 本文档是**纵切**视角：沿着"用户敲 1 → 数据落库"这一条主线走，只讲这条线经过的东西。
