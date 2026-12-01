@@ -1,4 +1,4 @@
-package pkgdemo.model;
+package com.study.pkgdemo.model;
 
 /**
  * 演示用：一个<b>有包声明</b>的类。

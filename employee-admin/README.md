@@ -3,145 +3,222 @@
 Java 学习主线（《01-初级后端工程师（0-1.5年）学习路线》）的贯穿项目。
 
 > 远程仓库：https://github.com/Liyixi33-89/java-employee
-> ⚠️ **状态：V0.1 功能实现已完成，学习验收未闭环。**
 >
-> - ✅ 代码实现完成：CRUD + 日期 + 排序 + 搜索，9 个场景断言全部通过
-> - ❌ 学习验收待完成：断点走查、知识自测（§3 的 36 道题）、Git 亲手操作、"独立完成搜索功能"的过程需自证
+> ⚠️ **状态：V0.2 功能实现与自动化测试已完成，学习验收待自证。**
 >
-> 详见 [docs/V0.1-验收记录.md](docs/V0.1-验收记录.md) 与 [docs/V0.1-知识点清单.md](docs/V0.1-知识点清单.md) §7。
+> - ✅ 代码：Maven 化、包分层、文件持久化、56 个测试、16 个端到端场景
+> - ❌ 待自证：能解释失败的断言、能画出 Maven 生命周期、能说清每个设计取舍的理由
+>
+> 详见 [docs/V0.2-验收记录.md](docs/V0.2-验收记录.md)
 
 ## 学习文档（按阅读顺序）
 
-| 文档 | 作用 | 什么时候读 |
-|---|---|---|
-| [docs/Java零基础导读.md](docs/Java零基础导读.md) | 单个项目的**纵切**：程序怎么跑起来、一次新增的完整代码路径、语法点的作用 | 第一次接触本项目 |
-| [docs/V0.1-知识点清单.md](docs/V0.1-知识点清单.md) | V0.1 阶段的**横切**：69 个知识点（按组：A7/B18/C16/D11/E10/F7），含 36 道自测题与掌握度自评表 | 想确认"这阶段到底该会什么、我会了多少" |
-| [docs/V0.1-验收记录.md](docs/V0.1-验收记录.md) | 验收矩阵、断点走查步骤、设计取舍复盘 | 阶段结束时 |
-
-> 每个版本都要产出对应的「知识点清单」，不能只有一个通用导读。
+| 文档 | 作用 |
+|---|---|
+| [docs/Java零基础导读.md](docs/Java零基础导读.md) | 单个项目的**纵切**：程序怎么跑起来、一次新增的代码路径、语法点作用 |
+| [docs/V0.1-知识点清单.md](docs/V0.1-知识点清单.md) | V0.1 阶段**横切**：69 个知识点五级覆盖 + 36 道自测题 |
+| [docs/V0.1-验收记录.md](docs/V0.1-验收记录.md) | V0.1 验收矩阵与复盘 |
+| [docs/V0.2-知识点清单.md](docs/V0.2-知识点清单.md) | V0.2 新增知识点：Maven / 文件 IO / JUnit / 包分层 |
+| [docs/V0.2-验收记录.md](docs/V0.2-验收记录.md) | V0.2 验收矩阵、踩坑记录、设计取舍 |
 
 ## 环境要求
 
 | 项 | 版本 |
 |---|---|
-| JDK | 21（Temurin 21.0.x LTS） |
-| 构建 | 现阶段 `javac` + `java`，V0.2 引入 Maven |
-| Git | 任意近期版本 |
+| JDK | 21 |
+| Maven | 3.9.x |
+| JUnit | 5.12.2（由 Maven 自动下载） |
+
+## 快速开始
+
+```powershell
+cd employee-admin
+
+# 编译并启动（默认数据文件 data/employees.txt）
+powershell -File build.ps1
+
+# 运行全部测试
+powershell -File build.ps1 -Task test
+
+# 打包
+powershell -File build.ps1 -Task build
+
+# 运行全部练习程序
+powershell -File build.ps1 -Task drill
+
+# 端到端场景验证（16 组断言）
+powershell -File run-samples.ps1
+```
+
+等价的 Maven 命令：
+
+```powershell
+mvn -q compile                                    # 只编译
+mvn test                                          # 编译 + 跑测试
+mvn -q package                                    # 打包成 target/employee-admin.jar
+java -cp target/classes com.study.employee.Main   # 直接运行主类
+```
 
 ## 目录结构
 
 ```
 employee-admin/
+├── pom.xml                        Maven 构建配置（依赖、插件、编码）
+├── build.ps1                      一键脚本：run / test / build / drill
+├── run-samples.ps1                端到端场景验证（带断言，失败退出非零）
+├── data/employees.txt             默认数据文件（首次运行自动创建）
 ├── src/
-│   ├── Main.java              程序入口：组装存储 → 服务 → 菜单
-│   ├── ConsoleMenu.java       菜单循环、输入容错、分支分发
-│   ├── Employee.java          员工模型（工号与入职日期不可变）
-│   ├── EmployeeStore.java     ★ 存储契约（接口）
-│   ├── InMemoryStore.java     ★ 内存实现（LinkedHashMap 保序）
-│   ├── EmployeeService.java   业务规则，只依赖 EmployeeStore 接口
-│   ├── BusinessException.java 预期业务错误（区别于程序缺陷）
-│   ├── pkgdemo/               ★ package 演示（三层包结构）
-│   │   ├── PkgDrill.java
-│   │   ├── model/Student.java
-│   │   └── util/Formats.java
-│   ├── BasicsDrill.java       语法实验 1—9（类型/运算/短路/数组/传参/静态/字符串）
-│   ├── CollectionDrill.java   集合实验 1—8（遍历修改/fail-fast/选型）
-│   ├── OopDrill.java          接口多态最小示例
-│   └── ErrorDrill.java        编译错误 / NPE 堆栈阅读
-├── build.ps1                  编译并运行
-├── run-samples.ps1            批量跑边界场景
-└── README.md
+│   ├── main/java/com/study/
+│   │   ├── employee/
+│   │   │   ├── Main.java                入口：选存储 → 组装 → 启动
+│   │   │   ├── domain/                  领域对象（不含框架、不碰 IO）
+│   │   │   │   ├── Employee.java
+│   │   │   │   └── BusinessException.java
+│   │   │   ├── service/                 业务规则（只依赖 store 接口）
+│   │   │   │   └── EmployeeService.java
+│   │   │   ├── store/                   存储层
+│   │   │   │   ├── EmployeeStore.java       契约（接口）
+│   │   │   │   ├── InMemoryStore.java       内存实现
+│   │   │   │   ├── TextFileStore.java       文件实现
+│   │   │   │   ├── EmployeeLineFormat.java  行编解码
+│   │   │   │   └── StoreException.java      存储异常
+│   │   │   └── ui/
+│   │   │       └── ConsoleMenu.java         控制台交互
+│   │   ├── drill/                    学习用独立实验（不影响主程序）
+│   │   │   ├── BasicsDrill.java             基本类型/运算/短路/数组/传参/静态/字符串
+│   │   │   ├── CollectionDrill.java         遍历修改集合/fail-fast/选型
+│   │   │   ├── DeclareTypeDrill.java        声明接口 vs 声明实现
+│   │   │   ├── DefensiveCopyDrill.java      防御性拷贝六种形态
+│   │   │   ├── OopDrill.java                接口与多态
+│   │   │   └── ErrorDrill.java              编译错误 / NPE 堆栈
+│   │   └── pkgdemo/                  package 与分层演示
+│   └── test/java/com/study/employee/
+│       ├── AcceptanceTest.java              端到端验收测试（7 个）
+│       ├── service/EmployeeServiceTest.java 业务规则单测（29 个）
+│       └── store/TextFileStoreTest.java     文件存储测试（21 个）
+└── docs/
 ```
 
-## 编译与运行
+> **注意**：`src/main/java/com/study/drill/` 与 `pkgdemo/` 是**学习演示**，
+> 不属于产品代码。真实项目不会把练习题放进 main 里——这里保留是为了随时代码可跑。
 
-```powershell
-cd employee-admin
-powershell -File build.ps1
+## 分层与职责
+
+```
+          ┌──────────────────────────────────┐
+          │  Main  选择存储实现 + 组装        │  ← 唯一知道"用内存还是文件"的地方
+          └────────────────┬─────────────────┘
+                           ↓ 构造注入
+          ┌──────────────────────────────────┐
+          │  ConsoleMenu  (ui)               │  ← 只做交互，不校验、不碰存储
+          └────────────────┬─────────────────┘
+                           ↓
+          ┌──────────────────────────────────┐
+          │  EmployeeService  (service)      │  ← 业务规则：校验、唯一性、排序
+          └────────────────┬─────────────────┘
+                           ↓ 只依赖接口
+          ┌──────────────────────────────────┐
+          │  EmployeeStore  (store 接口)      │  ← 契约
+          └───────┬──────────────────┬───────┘
+                  ↓                  ↓
+          InMemoryStore        TextFileStore
+           (测试/对照)          (真实持久化)
 ```
 
-等价的命令行：
+**依赖方向永远向内**：`ui` 依赖 `service`，`service` 依赖 `store` 接口，
+`domain` 谁都不依赖。没有任何一层反向依赖 UI——这是能换存储的前提。
 
-```powershell
-javac -encoding UTF-8 -d out src\*.java
-java -Dstdout.encoding=UTF-8 -cp out Main
+## 数据文件格式
+
+一行一条记录，字段用 `|` 分隔：
+
+```
+# employee-admin data file (UTF-8, 一行一条: 工号|姓名|入职日期)
+E001|张三|2024-03-01
+E002|李四,别名|2023-07-15
 ```
 
-Windows 控制台若中文乱码，先执行 `chcp 65001`。
+| 规则 | 说明 |
+|---|---|
+| 编码 | 固定 UTF-8 |
+| 分隔符 | `\|`（竖线）。姓名里**不允许**出现 `\|`，写入时校验并拒绝 |
+| 换行 | 姓名里**不允许**出现 `\n` / `\r`（会让一行变两行，读回来错乱） |
+| 注释 | 以 `#` 开头的行跳过 |
+| 空行 | 跳过 |
+| 逗号 | **允许**出现在姓名里（这正是没用逗号做分隔符的原因） |
+| 日期 | `uuuu-MM-dd`，严格模式（`2024-02-30` 报错，不静默改成 `02-29`） |
 
-## 练习程序怎么跑
-
-主程序是 `Main`；其余是**独立可跑的练习**，互不影响：
-
-```powershell
-# 语法实验：基本类型、运算、短路、数组、传参、静态、字符串
-java -cp out BasicsDrill
-
-# 集合实验：遍历中修改、fail-fast 六组对照、集合选型
-java -cp out CollectionDrill
-
-# 接口与多态：不写接口 vs 写接口、换实现零改动
-java -cp out OopDrill
-
-# 编译错误与 NPE 堆栈阅读
-java -cp out ErrorDrill
-
-# 包与 import（注意主类要写全限定名）
-java -cp out pkgdemo.PkgDrill
-```
-
-> `pkgdemo.PkgDrill` 必须写包名。默认包的类可以直接 `java -cp out Main`，
-> 有包名的类必须写全限定名——这是 `package` 最直接的区别。
-
-## 业务规则（已实现）
-
+## 业务规则
 
 | 编号 | 规则 | 实现位置 |
 |---|---|---|
 | R1 | 工号必填、2—10 位字母或数字、全局唯一 | `EmployeeService.requireEmployeeNo` |
-| R1 | 姓名必填、最多 20 字符 | `EmployeeService.requireName` |
-| — | 工号创建后不可变 | `Employee.employeeNo` 为 `final` |
-| — | 修改/删除先校验格式再校验存在性 | `EmployeeService.requireExisting` |
-| R2 | 入职日期必填、`yyyy-MM-dd`、拒绝未来日期 | `EmployeeService.requireHireDate` |
-| R3 | 工号与入职日期创建后不可变 | `Employee` 对应字段为 `final` |
+| R2 | 姓名必填、最多 20 字符、不含 `\|` 与换行 | `requireName` + `EmployeeLineFormat.encode` |
+| R3 | 入职日期必填、`uuuu-MM-dd`、拒绝未来日期 | `requireHireDate` |
+| R4 | 工号与入职日期创建后不可变 | `Employee` 字段为 `final` |
+| R5 | 修改/删除先校验格式再校验存在性 | `requireExisting` |
 
 ## 当前功能
 
-| 菜单 | 功能 | 说明 |
-|---|---|---|
-| 1 | 新增员工 | 工号 + 姓名，校验通过写入内存 |
-| 2 | 员工列表 | 按新增顺序展示；空集合有明确提示 |
-| 3 | 查询员工 | 按工号精确查询 |
-| 4 | 修改员工 | 先展示当前记录，只改姓名；直接回车取消 |
-| 5 | 删除员工 | 先展示待删记录，需输入 `DELETE` 二次确认 |
-| 6 | 按姓名搜索 | 姓名关键词模糊匹配，不区分大小写（独立扩展任务） |
-| 7 | 按工号排序 | 工号升序显示，不改内部存储顺序 |
-| 8 | 按入职日期排序 | 日期降序（新人在前） |
-| 0 | 退出 | 或输入流结束（EOF）也会干净退出 |
+| 菜单 | 功能 |
+|---|---|
+| 1 | 新增员工（工号 + 姓名 + 入职日期） |
+| 2 | 员工列表（按存储顺序） |
+| 3 | 查询员工（按工号精确） |
+| 4 | 修改员工（只改姓名，回车取消） |
+| 5 | 删除员工（需输入 `DELETE` 确认） |
+| 6 | 按姓名搜索（模糊、不区分大小写） |
+| 7 | 按工号排序 |
+| 8 | 按入职日期排序（新人在前） |
+| 9 | 按姓名排序（V0.2 独立扩展） |
+| 0 | 退出 |
 
-输入容错：字母、空输入、超范围数字、未知选项、粘贴内容带 BOM 或零宽字符，
-均不会崩溃且能继续接受下一次输入。
+## 命令行参数
 
-## 当前不支持（阶段边界）
+```powershell
+java -cp target/classes com.study.employee.Main                # 默认 data/employees.txt
+java -cp target/classes com.study.employee.Main --memory       # 内存模式，不落盘
+java -cp target/classes com.study.employee.Main --file D:/x.txt # 指定数据文件
+java -cp target/classes com.study.employee.Main --help
+```
 
-- **数据只在内存，重启后全部丢失**（V0.2 引入文件持久化）。
-- 无部门、无状态、无权限（V0.3 之后逐步引入）。
-- 无持久化、无数据库、无自动化测试、无日志。
+## ⚠️ 存储能力边界（重要，不要高估）
+
+这是**单进程教学存储，不是数据库**。
+
+| 有 | 没有 |
+|---|---|
+| ✅ 正常退出后重启，数据还在 | ❌ 事务（两条记录要么都成功要么都失败） |
+| ✅ 中文按 UTF-8 正确读写 | ❌ 并发控制（多进程同时写会互相覆盖） |
+| ✅ 写失败时原文件不被损坏（临时文件 + 原子替换） | ❌ 崩溃恢复 / 断电保护 |
+| ✅ 损坏记录明确报错并指出行号 | ❌ 索引、分页、复杂查询 |
+| ✅ 文件缺失自动创建空数据 | ❌ 权限控制、审计日志 |
+
+**具体风险**（要知道，不要指望它）：
+
+1. **多进程同时写同一文件**：后写的覆盖前写的，没有锁。
+2. **写到一半掉电**：用了临时文件 + `ATOMIC_MOVE` 降低风险，但若文件系统不支持原子移动，
+   仍可能出现瞬时不一致。
+3. **不是事务**：一次「修改 + 删除」若第二个操作失败，第一个已经落盘了，不会自动回滚。
+4. **全量重写**：每次保存都重写整个文件，记录多了会慢（教学项目几十条，无感）。
+
+以上限制在 V0.3 引入 MySQL 后由数据库承担。
 
 ## 验证方式
 
 ```powershell
-powershell -File build.ps1        # 编译并交互运行
-powershell -File run-samples.ps1  # 批量验证边界场景
+powershell -File build.ps1 -Task test   # 56 个测试
+powershell -File run-samples.ps1        # 16 组端到端场景（带断言）
 ```
 
-`run-samples.ps1` 覆盖：完整 CRUD + 搜索流程、工号重复、空工号、空姓名、工号格式非法、
-姓名过长、修改时回车取消、删除确认词错误、修改/删除不存在工号、搜索空关键词与大小写、
-非法菜单输入。
+场景覆盖：重启一致、中文读写、文件缺失创建、日期严格校验、
+工号/姓名规则、分隔符安全、修改删除持久化、三种排序、
+损坏文件报错且不清空、重复工号拒绝、内存模式、非法输入容错。
 
 > 脚本用 `cmd` 重定向文件输入，而不是 PowerShell 管道——PS 5.1 管道会按
 > 控制台代码页转码，中文姓名会变成 `??`。
 
-## 下一版本 V0.2
+## 下一版本 V0.3
 
-按路线第 5—6 周：引入 Maven 与 JUnit 5、拆出存储接口、加文件持久化。
+MySQL 8.4 + JDBC：把 `TextFileStore` 换成 `JdbcStore`（同一个 `EmployeeStore` 接口），
+学习 SQL、约束、事务、索引。业务层与服务层代码不应有任何改动——这是 V0.2 布局的意义。

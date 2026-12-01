@@ -1,6 +1,11 @@
 # 编译产物
 employee-admin/out/
+employee-admin/target/
 *.class
+*.jar
+
+# 运行时数据（每个人本地不同，不入库）
+employee-admin/data/
 
 # 临时文件
 .session_tmps/

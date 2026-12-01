@@ -1,13 +1,22 @@
+package com.study.employee.store;
+
+import com.study.employee.domain.Employee;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * 内存实现：用 {@link LinkedHashMap} 保存。
+ * 内存实现：用 {@link LinkedHashMap} 保存，进程结束数据消失。
  *
- * <p>选 {@code LinkedHashMap} 而不是 {@code HashMap}，是因为列表要按
- * <b>新增顺序</b>展示。{@code HashMap} 的顺序由哈希值决定，看起来是乱的。
+ * <p>存在意义（不是凑数）：
+ * <ul>
+ *   <li>测试时不必碰文件系统，跑得快、无副作用</li>
+ *   <li>作为"切换存储"的对照组，证明业务层真的只依赖接口</li>
+ * </ul>
+ *
+ * <p>用 {@code LinkedHashMap} 而非 {@code HashMap}：列表要按新增顺序展示。
  */
 public class InMemoryStore implements EmployeeStore {
 
@@ -36,11 +45,10 @@ public class InMemoryStore implements EmployeeStore {
     /**
      * 返回副本，不是内部集合。
      *
-     * <p>如果直接 {@code return data.values()}，调用方一句 {@code clear()}
-     * 就能把内部数据清空。{@code new ArrayList<>(...)} 复制一份，外部随便改。
+     * <p>若直接 {@code return data.values()}，调用方一句 {@code clear()}
+     * 就能清空内部数据。{@code new ArrayList<>(...)} 复制一份。
      *
-     * <p>注意这是<b>浅拷贝</b>：元素还是同一个 {@code Employee} 对象，
-     * 调用方改字段仍会影响存储内容——本项目的 {@code updateName} 正是依赖这一点。
+     * <p>浅拷贝：元素仍是同一个对象，所以 {@code service.updateName()} 能通过引用改到它。
      */
     @Override
     public List<Employee> findAll() {

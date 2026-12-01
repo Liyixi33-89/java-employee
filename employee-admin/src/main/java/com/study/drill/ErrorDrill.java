@@ -1,3 +1,5 @@
+package com.study.drill;
+
 /**
  * G1 练习：编译错误 vs 运行错误 vs 调用栈阅读。
  *

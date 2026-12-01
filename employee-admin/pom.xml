@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- 坐标：groupId 反写域名（无域名用项目归组）+ artifactId 项目名 + version 版本 -->
+    <groupId>com.study</groupId>
+    <artifactId>employee-admin</artifactId>
+    <version>0.2.0</version>
+    <packaging>jar</packaging>
+    <name>employee-admin</name>
+    <description>员工后台管理系统 —— Java 学习主线贯穿项目（V0.2）</description>
+
+    <properties>
+        <!-- 源码编码必须有，否则中文注释会乱码 -->
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+        <!-- JDK 21 -->
+        <maven.compiler.release>21</maven.compiler.release>
+        <junit.version>5.12.2</junit.version>
+    </properties>
+
+    <dependencies>
+        <!--
+            JUnit 5 聚合依赖。
+
+            scope=test 的含义（依赖范围）：只在「编译测试代码 + 运行测试」时可见，
+            主程序（src/main/java）里 import 不到它。
+            这样打包出来的 jar 不含测试库，生产代码也无法偷偷依赖测试工具。
+        -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${junit.version}</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <!-- 产出 jar 的名字（默认是 artifactId-version.jar） -->
+        <finalName>employee-admin</finalName>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.14.0</version>
+            </plugin>
+            <!--
+                surefire 是「跑测试」的插件，绑定在 test 生命周期阶段。
+                不配也行，但显式指定版本可避免不同 Maven 版本拉到不同插件版本。
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.5.3</version>
+                <configuration>
+                    <!-- 测试输出用 UTF-8，否则中文断言失败信息会乱码 -->
+                    <argLine>-Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8</argLine>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

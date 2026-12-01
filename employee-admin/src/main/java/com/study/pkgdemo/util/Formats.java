@@ -1,4 +1,4 @@
-package pkgdemo.util;
+package com.study.pkgdemo.util;
 
 /**
  * 演示子包：{@code pkgdemo.util} 比 {@code pkgdemo} 深一层。

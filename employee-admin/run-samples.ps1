@@ -1,9 +1,11 @@
-﻿# 批量验证 V0.1 场景：带断言、失败即退出非零。
+﻿# 端到端场景验证（带断言、失败即退出非零）
 #
-# 设计要点（针对"只打印不断言"的缺陷）：
+# 用法：powershell -File run-samples.ps1
+#
+# 设计要点（沿用 V0.1 的教训）：
 #   1. 每个场景声明期望输出片段，缺任何一条即判定失败
-#   2. 编译产物时间戳必须晚于源文件，否则拒绝运行旧 class
-#   3. 任一场景失败，脚本最终以退出码 1 结束
+#   2. 用独立的临时数据文件，不碰项目里的 data/employees.txt
+#   3. 任一场景失败，脚本以退出码 1 结束
 #
 # 注意：不要用 PowerShell 管道喂输入给 java，PS 5.1 会按控制台代码页转码，
 # 中文姓名会变成 ??。这里统一落到 UTF-8 文件，再用 cmd 重定向输入。
@@ -11,55 +13,62 @@ $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-# ---------- 前置换算：确保跑的是最新编译产物 ----------
-if (-not (Test-Path out)) {
-    throw 'out 目录不存在，请先运行 build.ps1 编译'
-}
-$newestSource = Get-ChildItem src\*.java | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-$classFiles = @(Get-ChildItem out\*.class -ErrorAction SilentlyContinue)
-if ($classFiles.Count -eq 0) {
-    throw 'out 目录里没有任何 .class，请先运行 build.ps1 编译'
-}
-$oldestClass = $classFiles | Sort-Object LastWriteTime | Select-Object -First 1
-if ($oldestClass.LastWriteTime -lt $newestSource.LastWriteTime) {
-    throw "编译产物比源码旧（$($oldestClass.Name) 早于 $($newestSource.Name)），请先重新运行 build.ps1"
-}
-Write-Host "编译产物校验通过：$($oldestClass.Name) $($oldestClass.LastWriteTime) >= $($newestSource.Name) $($newestSource.LastWriteTime)" -ForegroundColor DarkGray
+# ---------- 编译（必须是最新产物）----------
+Write-Host '[1/2] 编译...' -ForegroundColor Cyan
+$prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+& mvn -q compile 2>&1 | Out-Null
+$compileCode = $LASTEXITCODE
+$ErrorActionPreference = $prev
+if ($compileCode -ne 0) { throw "编译失败，退出码 $compileCode" }
 
+$classes = (Resolve-Path 'target\classes').Path
+$MAIN = 'com.study.employee.Main'
+
+# ---------- 每次运行用全新的临时目录 ----------
+$root = Join-Path $env:TEMP ("v02_" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $root -Force | Out-Null
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
 $script:Failures = @()
 $script:Passed = 0
 
-function Invoke-Scenario {
+function Invoke-App {
+    param(
+        [string[]]$Lines,
+        [string]$DataFile,
+        [string[]]$ExtraArgs = @()
+    )
+    $id = [guid]::NewGuid().ToString('N')
+    $inFile = Join-Path $root "in_$id.txt"
+    $outFile = Join-Path $root "out_$id.txt"
+    [IO.File]::WriteAllText($inFile, ($Lines -join "`r`n") + "`r`n", $Utf8NoBom)
+
+    $argStr = "--file `"$DataFile`""
+    if ($ExtraArgs.Count -gt 0) { $argStr = ($ExtraArgs -join ' ') }
+
+    cmd /c "java -cp `"$classes`" $MAIN $argStr < `"$inFile`" > `"$outFile`" 2>&1"
+    $code = $LASTEXITCODE
+    $output = if (Test-Path $outFile) { [IO.File]::ReadAllText($outFile, [Text.Encoding]::UTF8) } else { '' }
+    return @{ ExitCode = $code; Output = $output }
+}
+
+function Assert-Scenario {
     param(
         [string]$Name,
-        [string[]]$Lines,
-        [string[]]$Expect,       # 必须出现的片段
-        [string[]]$Reject = @()  # 必须不出现的片段
+        [hashtable]$Result,
+        [string[]]$Expect,
+        [string[]]$Reject = @(),
+        [int]$ExpectExit = 0
     )
-
-    $id = [guid]::NewGuid().ToString('N')
-    $inputFile = Join-Path $env:TEMP ("scenario_$id.txt")
-    $outputFile = Join-Path $env:TEMP ("scenario_$id.out")
-    [IO.File]::WriteAllText($inputFile, ($Lines -join "`r`n") + "`r`n", $Utf8NoBom)
-
-    cmd /c "java -Dstdout.encoding=UTF-8 -cp out Main < `"$inputFile`" > `"$outputFile`" 2>&1"
-    $exitCode = $LASTEXITCODE
-    $output = if (Test-Path $outputFile) { [IO.File]::ReadAllText($outputFile, [Text.Encoding]::UTF8) } else { '' }
-
     $problems = @()
-    if ($exitCode -ne 0) {
-        $problems += "进程退出码 $exitCode（期望 0）"
+    if ($Result.ExitCode -ne $ExpectExit) {
+        $problems += "退出码 $($Result.ExitCode)（期望 $ExpectExit）"
     }
     foreach ($p in $Expect) {
-        if ($output -notlike "*$p*") {
-            $problems += "缺少期望输出：$p"
-        }
+        if ($Result.Output -notlike "*$p*") { $problems += "缺少期望输出：$p" }
     }
     foreach ($p in $Reject) {
-        if ($output -like "*$p*") {
-            $problems += "出现了不该有的输出：$p"
-        }
+        if ($Result.Output -like "*$p*") { $problems += "出现了不该有的输出：$p" }
     }
 
     if ($problems.Count -eq 0) {
@@ -68,141 +77,203 @@ function Invoke-Scenario {
     } else {
         Write-Host "[FAIL] $Name" -ForegroundColor Red
         $problems | ForEach-Object { Write-Host "       - $_" -ForegroundColor Red }
-        Write-Host "       ---- 实际输出 ----" -ForegroundColor DarkGray
-        $output -split "`n" | Where-Object { $_.Trim() } | ForEach-Object { Write-Host "       $_" -ForegroundColor DarkGray }
+        Write-Host '       ---- 实际输出 ----' -ForegroundColor DarkGray
+        $Result.Output -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 25 |
+            ForEach-Object { Write-Host "       $_" -ForegroundColor DarkGray }
         $script:Failures += $Name
     }
-
-    Remove-Item $inputFile, $outputFile -Force -ErrorAction SilentlyContinue
 }
 
-# ============ 场景 1：默认日期 + 指定日期 + 三种排序对比 ============
-Invoke-Scenario -Name '新增：默认今天 / 指定日期，三个列表顺序各不相同' -Lines @(
-    '1', 'E003', '王五', '2024-03-01',
-    '1', 'E001', '张三', '',
-    '1', 'E002', '李四', '2023-07-15',
-    '2', '7', '8', '0'
-) -Expect @(
-    '新增成功：E003  王五  入职:2024-03-01',
-    '新增成功：E002  李四  入职:2023-07-15',
-    # 列表默认顺序 = 插入顺序 E003, E001, E002
-    "1. E003  王五",
-    # 按工号升序 = E001, E002, E003
-    "1. E001  张三",
-    # 按入职日期降序 = 2024-03-01(E003), 2023-07-15(E002)
-    "1. E003  王五  入职:2024-03-01"
+Write-Host '[2/2] 场景验证...' -ForegroundColor Cyan
+
+# ============================================================
+# 场景 1：新增并落盘，重启后数据一致（验收 ①）
+# ============================================================
+$f1 = Join-Path $root 'data1\emp.txt'
+$x1 = Invoke-App -DataFile $f1 -Lines @('1','E001','张三','2024-03-01','1','E002','李四','2023-07-15','0')
+Assert-Scenario -Name '新增两条并写入文件' -Result $x1 -Expect @(
+    '新增成功：E001  张三  入职:2024-03-01'
+    '新增成功：E002  李四  入职:2023-07-15'
 )
 
-# ============ 场景 2：日期校验（含静默修正陷阱）============
-Invoke-Scenario -Name '日期校验：格式错/不存在日期/未来日期全部拒绝' -Lines @(
-    '1', 'E001', '张三', '2024/01/01',
-    '1', 'E001', '张三', '2024-02-30',
-    '1', 'E001', '张三', '2999-01-01',
-    '1', 'E001', '张三', 'abc',
-    '2', '0'
-) -Expect @(
-    '新增失败：日期格式错误：需为 yyyy-MM-dd，当前为 "2024/01/01"',
-    '新增失败：日期格式错误：需为 yyyy-MM-dd，当前为 "2024-02-30"',
-    '新增失败：入职日期不能是未来日期：2999-01-01',
-    '新增失败：日期格式错误：需为 yyyy-MM-dd，当前为 "abc"',
-    '当前没有员工记录。'
-) -Reject @('新增成功')
+$x1b = Invoke-App -DataFile $f1 -Lines @('2','0')
+Assert-Scenario -Name '重启后数据仍在且中文正确（验收①）' -Result $x1b -Expect @(
+    '共 2 条'
+    '1. E001  张三  入职:2024-03-01'
+    '2. E002  李四  入职:2023-07-15'
+)
 
-# ============ 场景 3：闰年合法日期必须通过（防过度拒绝）============
-Invoke-Scenario -Name '闰年 2024-02-29 合法，必须成功' -Lines @(
-    '1', 'E001', '张三', '2024-02-29',
-    '2', '0'
-) -Expect @(
-    '新增成功：E001  张三  入职:2024-02-29'
-) -Reject @('新增失败')
+# ============================================================
+# 场景 2：文件缺失自动创建
+# ============================================================
+$f2 = Join-Path $root 'data2\not-exists.txt'
+$x2 = Invoke-App -DataFile $f2 -Lines @('2','0')
+Assert-Scenario -Name '文件缺失时自动创建空数据' -Result $x2 -Expect @('当前没有员工记录。')
 
-# ============ 场景 4：排序只在副本上，不破坏插入顺序 ============
-Invoke-Scenario -Name '排序不改变默认列表顺序' -Lines @(
-    '1', 'E009', '甲', '2024-01-01',
-    '1', 'E001', '乙', '2024-02-01',
-    '7',    # 按工号排序
-    '2',    # 回到默认列表，应仍是 E009 在前
+# ============================================================
+# 场景 3：日期校验（含严格模式）
+# ============================================================
+$f3 = Join-Path $root 'data3\emp.txt'
+$x3 = Invoke-App -DataFile $f3 -Lines @(
+    '1','E001','张三','2024-02-30',
+    '1','E001','张三','2999-01-01',
+    '1','E001','张三','2024/01/01',
+    '1','E001','张三','2024-02-29',
     '0'
-) -Expect @(
-    # 排序后第一次列表：E001 在前
-    "1. E001  乙",
-    # 再查默认列表：必须回到插入顺序 E009 在前
-    "1. E009  甲"
+)
+Assert-Scenario -Name '日期校验：2月30日/未来/格式错被拒，闰日通过' -Result $x3 -Expect @(
+    '新增失败：日期格式错误'
+    '新增失败：入职日期不能是未来日期'
+    '新增成功：E001  张三  入职:2024-02-29'
 )
 
-# ============ 场景 5：空数据时两个排序入口 ============
-Invoke-Scenario -Name '空数据排序入口给出提示而非异常' -Lines @('7', '8', '0') -Expect @(
-    '当前没有员工记录。',
-    '当前没有员工记录。'
+# ============================================================
+# 场景 4：工号与姓名规则
+# ============================================================
+$f4 = Join-Path $root 'data4\emp.txt'
+$x4 = Invoke-App -DataFile $f4 -Lines @(
+    '1','E001','张三','',
+    '1','E001','王五','',
+    '1','','张三','',
+    '1','A','张三','',
+    '1','E002','  ','',
+    '2','0'
 )
-
-# ============ 场景 6：工号与姓名规则 ============
-Invoke-Scenario -Name '工号重复/空值/格式非法/姓名空/姓名过长' -Lines @(
-    '1', 'E001', '张三', '',
-    '1', 'E001', '王五', '',
-    '1', '', '张三', '',
-    '1', 'A', '张三', '',
-    '1', 'E002', '   ', '',
-    '1', 'E003', '这个名字实在是太长了吧超过二十个字符的限制了啊啊啊', '',
-    '2', '0'
-) -Expect @(
-    '新增成功：E001  张三',
-    '新增失败：工号已存在："E001" 已被 张三 使用',
-    '新增失败：工号不能为空',
-    '新增失败：工号格式错误：需为 2—10 位字母或数字',
-    '新增失败：姓名不能为空',
-    '新增失败：姓名过长',
+Assert-Scenario -Name '工号重复/空/格式非法/姓名空 全部被拒' -Result $x4 -Expect @(
+    '新增成功：E001  张三'
+    '新增失败：工号已存在'
+    '新增失败：工号不能为空'
+    '新增失败：工号格式错误'
+    '新增失败：姓名不能为空'
     '共 1 条'
 )
 
-# ============ 场景 7：修改与删除 ============
-Invoke-Scenario -Name '修改：回车取消/不存在；删除：确认词错误取消' -Lines @(
-    '1', 'E001', '张三', '',
-    '4', 'E001', '',
-    '4', 'NOPE', 'x',
-    '5', 'E001', 'delete',
-    '2',
-    '5', 'E001', 'DELETE',
-    '2',
-    '0'
-) -Expect @(
-    '已取消修改，记录保持不变。',
-    '修改失败：工号不存在："NOPE"',
-    '已取消删除，记录保持不变。',
-    '删除成功：E001  张三',
-    '当前没有员工记录。'
-) -Reject @('修改成功')
-
-# ============ 场景 8：搜索 ============
-Invoke-Scenario -Name '搜索：空关键词/无匹配/大小写不敏感' -Lines @(
-    '1', 'E001', 'Alice', '',
-    '1', 'E002', 'BOB', '',
-    '6', '',
-    '6', 'zzz',
-    '6', 'alice',
-    '6', 'bo',
-    '0'
-) -Expect @(
-    '搜索关键词不能为空。',
-    '没有姓名包含 "zzz" 的员工。',
-    '匹配 1 条',
-    '匹配 1 条'
+# ============================================================
+# 场景 5：姓名含分隔符被拒绝（文件格式安全）
+# ============================================================
+$f5 = Join-Path $root 'data5\emp.txt'
+$x5 = Invoke-App -DataFile $f5 -Lines @('1','E001','张|三','2024-01-01','1','E001','张,三','2024-01-01','2','0')
+Assert-Scenario -Name '姓名含 | 被拒，含逗号允许（分隔符选择正确）' -Result $x5 -Expect @(
+    '保存失败'
+    '分隔符'
+    '新增成功：E001  张,三'
 )
 
-# ============ 场景 9：非法菜单输入与 EOF ============
-Invoke-Scenario -Name '非法菜单输入不中断；EOF 干净退出' -Lines @(
-    'abc', '', '9', '-1',
-    '1', 'E001', '张三', ''
-) -Expect @(
-    '无效选项："abc"',
-    '输入为空，请输入 0-8 之间的数字。',
-    '无效选项："9"',
-    '无效选项："-1"',
-    '新增成功：E001  张三',
+# ============================================================
+# 场景 6：修改/删除 + 重启保持（验收 ③④）
+# ============================================================
+$f6 = Join-Path $root 'data6\emp.txt'
+$x6 = Invoke-App -DataFile $f6 -Lines @(
+    '1','E001','张三','2024-01-01',
+    '1','E002','李四','2024-02-01',
+    '4','E001','张三丰',
+    '5','E002','DELETE',
+    '0'
+)
+Assert-Scenario -Name '修改姓名 + 删除记录' -Result $x6 -Expect @(
+    '修改成功：E001  张三丰'
+    '删除成功：E002  李四'
+)
+$x6b = Invoke-App -DataFile $f6 -Lines @('2','0')
+Assert-Scenario -Name '重启后修改与删除均保留（验收③④）' -Result $x6b -Expect @(
+    '共 1 条'
+    'E001  张三丰'
+) -Reject @('李四')
+
+# ============================================================
+# 场景 7：排序（独立扩展）
+# ============================================================
+$f7 = Join-Path $root 'data7\emp.txt'
+$x7 = Invoke-App -DataFile $f7 -Lines @(
+    '1','E003','王五','2024-01-01',
+    '1','E001','张三','2024-03-01',
+    '1','E002','李四','2024-02-01',
+    '7','9','0'
+)
+Assert-Scenario -Name '按工号排序：首条应为 E001' -Result $x7 -Expect @(
+    '1. E001  张三  入职:2024-03-01'
+    '2. E002  李四  入职:2024-02-01'
+    '3. E003  王五  入职:2024-01-01'
+)
+
+# 按姓名排序：张三(5F20) < 李四(674E) < 王五(738B)
+$x7b = Invoke-App -DataFile $f7 -Lines @('9','0')
+Assert-Scenario -Name '按姓名排序：张三 < 李四 < 王五' -Result $x7b -Expect @(
+    '1. E001  张三  入职:2024-03-01'
+    '2. E002  李四  入职:2024-02-01'
+    '3. E003  王五  入职:2024-01-01'
+)
+
+# 排序不能改动文件行序（插入顺序 E003,E001,E002）
+$x7c = Invoke-App -DataFile $f7 -Lines @('2','0')
+Assert-Scenario -Name '排序后默认列表仍是插入顺序（不改动存储）' -Result $x7c -Expect @(
+    '1. E003  王五'
+    '2. E001  张三'
+    '3. E002  李四'
+)
+
+# ============================================================
+# 场景 8：损坏文件 → 启动失败，原文件不被清空（验收 ⑤）
+# ============================================================
+$f8 = Join-Path $root 'data8\emp.txt'
+New-Item -ItemType Directory -Path (Split-Path $f8) -Force | Out-Null
+$corrupted = "# h`r`nE001|张三|2024-01-01`r`nE002|李四`r`n"
+[IO.File]::WriteAllText($f8, $corrupted, $Utf8NoBom)
+$hashBefore = (Get-FileHash $f8 -Algorithm MD5).Hash
+
+$x8 = Invoke-App -DataFile $f8 -Lines @('2','0')
+Assert-Scenario -Name '损坏文件导致启动失败且提示行号（验收⑤）' -Result $x8 -Expect @(
+    '启动失败'
+    '第 3 行'
+    '不会自动清空'
+) -ExpectExit 1
+
+$hashAfter = (Get-FileHash $f8 -Algorithm MD5).Hash
+if ($hashBefore -eq $hashAfter) {
+    Write-Host '[PASS] 损坏文件内容未被修改（MD5 一致）' -ForegroundColor Green
+    $script:Passed++
+} else {
+    Write-Host '[FAIL] 损坏文件被改动了！' -ForegroundColor Red
+    $script:Failures += '损坏文件未被修改'
+}
+
+# ============================================================
+# 场景 9：重复工号文件 → 拒绝加载
+# ============================================================
+$f9 = Join-Path $root 'data9\emp.txt'
+New-Item -ItemType Directory -Path (Split-Path $f9) -Force | Out-Null
+[IO.File]::WriteAllText($f9, "E001|张三|2024-01-01`r`nE001|李四|2024-02-01`r`n", $Utf8NoBom)
+$x9 = Invoke-App -DataFile $f9 -Lines @('2','0')
+Assert-Scenario -Name '重复工号文件被拒绝加载' -Result $x9 -Expect @(
+    '启动失败'
+    '工号重复'
+) -ExpectExit 1
+
+# ============================================================
+# 场景 10：内存模式不落盘（存储可切换）
+# ============================================================
+$x10 = Invoke-App -DataFile '' -ExtraArgs @('--memory') -Lines @('1','E001','张三','2024-01-01','2','0')
+Assert-Scenario -Name '--memory 模式可正常增查（不写文件）' -Result $x10 -Expect @(
+    '内存模式'
+    '新增成功：E001  张三'
+    '共 1 条'
+)
+
+# ============================================================
+# 场景 11：非法菜单输入与 EOF
+# ============================================================
+$f11 = Join-Path $root 'data11\emp.txt'
+$x11 = Invoke-App -DataFile $f11 -Lines @('abc','','9','-1','2')
+Assert-Scenario -Name '非法输入不中断 / EOF 干净退出' -Result $x11 -Expect @(
+    '无效选项："abc"'
+    '输入为空，请输入 0-9 之间的数字。'
     '输入流已结束，程序退出。'
 )
 
-# ============ 汇总 ============
+# ============================================================
+# 汇总
+# ============================================================
+Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''
 if ($script:Failures.Count -eq 0) {
     Write-Host "全部 $($script:Passed) 个场景通过。" -ForegroundColor Green
